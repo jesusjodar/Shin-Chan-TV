@@ -358,7 +358,7 @@ function startAppSleep(){
   sleepDeadlineTimer=setTimeout(function(){
     sleepDeadlineTimer=null;
     if(document.hidden)return;
-    hbExec("luna-send -n 1 -w 3000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' | grep -Eq '\"appId\"[[:space:]]*:[[:space:]]*\"com[.]shinchaneros[.]tv\"' && luna-send -n 1 -w 3000 luna://com.webos.service.tvpower/power/powerOff '{}'",function(){});
+    hbExec("luna-send -n 1 -w 3000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' | grep -Eq '\"appId\"[[:space:]]*:[[:space:]]*\"com[.]shinchaneros[.]tv\"' && luna-send -n 1 -w 3000 luna://com.webos.service.tvpower/power/powerOff '{\"reason\":\"sleepTimer\"}'",function(){});
   },2*60*60*1000);
 }
 document.addEventListener('visibilitychange',function(){
