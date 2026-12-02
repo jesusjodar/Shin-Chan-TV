@@ -14,7 +14,7 @@
   <div class="home-header">
   <div class="home-brand"><img src="assets/logo-shinchan-decorado.png" alt="Shin-Chan TV"></div>
   <div class="header-actions">
-  <button id="sleepHeader" class="head-btn" aria-label="Dormir: brillo bajo, volumen 5 y apagado en 2 horas"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M42 25.58A18 18 0 1 1 22.42 6 14 14 0 0 0 42 25.58Z"/></svg></button>
+  <button id="sleepHeader" class="head-btn" aria-label="Oscurecer el vídeo y bajar su volumen" aria-pressed="false"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M42 25.58A18 18 0 1 1 22.42 6 14 14 0 0 0 42 25.58Z"/></svg></button>
   <button id="continueBtn" class="continue-btn" hidden><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M18 10Q18 7 21 9L39 22Q42 24 39 26L21 39Q18 41 18 38Z" fill="currentColor" stroke="none"/></svg><span>Seguir viendo</span></button>
   <button id="shuffleBtn" class="head-btn shuffle" aria-label="Aleatorio: reproducir episodios al azar"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 12h8l16 24h8m0 0-6-6m6 6-6 6M8 36h8l4-6m6-12 6-6h8m0 0-6-6m6 6-6 6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
@@ -30,11 +30,12 @@
 <img class="home-frame" src="assets/marco-kasukabe-v2.png" alt="" aria-hidden="true" draggable="false">
 <section id="player" hidden>
   <video id="video" preload="metadata" playsinline></video>
+  <div id="nightShade" aria-hidden="true" hidden></div>
   <div id="controls">
     <div class="play-info"><div class="play-titles"><h1 id="playingTitle"></h1><p id="playingDescription"></p></div><div id="nextCard" hidden><p class="next-label">Siguiente episodio</p><div class="next-thumb"><img id="nextImg" alt=""></div><p id="nextTitle"></p></div></div>
     <div class="timeline"><div class="progress" role="progressbar" aria-label="Progreso del episodio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="buffered"></i><i id="progress"></i><i id="thumb"></i></div><div class="timeline-labels"><span id="elapsed">0:00</span><span id="duration">—</span></div></div>
     <div class="actions">
-      <button id="sleep" class="icon-button auxiliary" aria-label="Dormir: brillo mínimo, volumen 5 y apagado en 2 horas"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M42 25.58A18 18 0 1 1 22.42 6 14 14 0 0 0 42 25.58Z"/></svg></button>
+      <button id="sleep" class="icon-button auxiliary" aria-label="Oscurecer el vídeo y bajar su volumen" aria-pressed="false"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M42 25.58A18 18 0 1 1 22.42 6 14 14 0 0 0 42 25.58Z"/></svg></button>
       <div class="actions-mid">
       <button id="rewind" class="icon-button" aria-label="Retroceder 30 segundos"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M23 10Q23 8 21 10L4 22Q1 24 4 26L21 38Q23 40 23 38Z M44 10Q44 8 42 10L25 22Q22 24 25 26L42 38Q44 40 44 38Z"/></svg></button>
       <button id="toggle" class="icon-button" aria-label="Pausar"><svg viewBox="0 0 48 48" aria-hidden="true"><g id="pauseGlyph"><rect x="11" y="8" width="9" height="32" rx="2"/><rect x="28" y="8" width="9" height="32" rx="2"/></g><path id="playGlyph" d="M12 8Q12 5 15 7L39 22Q42 24 39 26L15 41Q12 43 12 40Z" hidden/></svg></button>

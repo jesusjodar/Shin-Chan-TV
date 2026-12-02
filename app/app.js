@@ -223,7 +223,17 @@ function paintTitleWords(el){var words=el.textContent.split(' ');el.textContent=
 function refreshContinue(){var b=$('continueBtn');if(!b)return;var last=state&&state.last,t=last&&(last.headline||(last.title||'').split(' · ')[0]);b.hidden=!last;$('continueBtn').setAttribute('aria-label',last?('Seguir viendo'+(t?': '+t:'')):'Seguir viendo');}
 var DORMIR_LS='shinchan-dormir';
 function dormirSaved(){try{return JSON.parse(localStorage.getItem(DORMIR_LS));}catch(_){return null;}}
-function paintSleep(){var on=!!(dormirSaved()&&dormirSaved().on);['sleep','sleepHeader'].forEach(function(id){var b=$(id);if(!b)return;b.classList.toggle('on',on);b.setAttribute('aria-label',on?'Dormir activado: imagen Expert 2, brillo 25, volumen 5 y apagado en 2 horas. Pulsa para desactivar y volver a Vivid.':'Dormir: brillo bajo, volumen 5 y apagado en 2 horas');});}
+function paintSleep(){
+  var saved=dormirSaved(), on=!!(saved&&saved.on);
+  $('nightShade').hidden=!on;
+  ['sleep','sleepHeader'].forEach(function(id){
+    var button=$(id);
+    button.classList.toggle('on',on);
+    button.setAttribute('aria-pressed',String(on));
+    button.setAttribute('aria-label',on?'Quitar el modo noche del vídeo':'Oscurecer el vídeo y bajar su volumen');
+  });
+  video.volume=on?0.25:1;
+}
 function moveRow(delta){
   var row=activeRow+delta;
   while(row>=0&&row<shelves.length){if(shelves[row].carousel.querySelector('button'))return focusCard(row,shelves[row].index);row+=delta;}
@@ -330,27 +340,33 @@ setInterval(save,5000);setInterval(function(){if(typeof PalmServiceBridge!=='und
 window.addEventListener('pagehide',save);document.addEventListener('visibilitychange',function(){if(document.hidden){save();video.pause();}});
 $('toggle').onclick=toggle;$('back').onclick=back;$('next').onclick=next;
 function hbExec(cmd,done){try{var b=new PalmServiceBridge();var timer=setTimeout(function(){done(null);},25000);b.onservicecallback=function(t){clearTimeout(timer);try{var v=JSON.parse(t);done(v.returnValue===false?null:(v.stdoutString||''));}catch(e){done(null);}};b.call('luna://org.webosbrew.hbchannel.service/exec',JSON.stringify({command:cmd}));}catch(e){done(null);}}
-function directVolume(done){try{var b=new PalmServiceBridge();var timer=setTimeout(function(){done(false);},8000);b.onservicecallback=function(t){clearTimeout(timer);try{done(JSON.parse(t).returnValue===true);}catch(e){done(false);}};b.call('luna://com.webos.audio/setVolume',JSON.stringify({volume:5}));}catch(e){done(false);}}
-function dormirToggle(btn){loading(true);
-  var saved=dormirSaved(),turningOff=!!(saved&&saved.on);
-  function finish(ok,msg){loading(false);if(!ok)return error(msg,function(){if(btn&&!btn.hidden)btn.focus();});paintSleep();if(current)controls();if(btn&&!btn.hidden)btn.focus();}
-  if(turningOff){
-    hbExec("luna-send -n 1 -w 8000 -f luna://com.webos.settingsservice/setSystemSettings '{\"category\":\"picture\",\"settings\":{\"pictureMode\":\"vivid\"}}'|grep -q 'returnValue.: true'&&echo MODE-OK;"
-      +"luna-send -n 1 -w 8000 -f luna://com.webos.settingsservice/setSystemSettings '{\"category\":\"picture\",\"settings\":{\"backlight\":100}}'|grep -q 'returnValue.: true'&&echo PIC-OK;"
-      +"luna-send -n 1 -w 8000 -f luna://com.webos.service.tvReservationAgent/timer/sleep/add '{\"sleepTimeMinute\":\"0\"}'|grep -q 'returnValue.: true'&&echo TIMER-OK",function(out){
-      if(out&&/MODE-OK/.test(out)&&/PIC-OK/.test(out)&&/TIMER-OK/.test(out)){try{localStorage.removeItem(DORMIR_LS);}catch(_){}return finish(true);}
-      return finish(false,'No se pudo desactivar el modo dormir.');
-    });
-    return;
-  }
-  hbExec("luna-send -n 1 -w 8000 -f luna://com.webos.settingsservice/setSystemSettings '{\"category\":\"picture\",\"settings\":{\"pictureMode\":\"expert2\"}}'|grep -q 'returnValue.: true'&&echo MODE-OK;"
-    +"luna-send -n 1 -w 8000 -f luna://com.webos.settingsservice/setSystemSettings '{\"category\":\"picture\",\"settings\":{\"backlight\":25}}'|grep -q 'returnValue.: true'&&echo PIC-OK;"
-    +"luna-send -n 1 -w 8000 -f luna://com.webos.audio/setVolume '{\"volume\":5}'|grep -q 'returnValue.: true'&&echo VOL-OK;"
-    +"luna-send -n 1 -w 8000 -f luna://com.webos.service.tvReservationAgent/timer/sleep/add '{\"sleepTimeMinute\":\"120\"}'|grep -q 'returnValue.: true'&&echo TIMER-OK",function(out){
-    if(out&&/MODE-OK/.test(out)&&/PIC-OK/.test(out)&&/VOL-OK/.test(out)&&/TIMER-OK/.test(out)){try{localStorage.setItem(DORMIR_LS,JSON.stringify({on:true}));}catch(_){}return finish(true);}
-    directVolume(function(ok){if(ok)return finish(false,'Dormir parcial: volumen a 5, pero imagen y temporizador no aplicados.');return finish(false,'No se pudo activar el modo dormir.');});
-  });
+function dormirToggle(){
+  var saved=dormirSaved();
+  try{localStorage.setItem(DORMIR_LS,JSON.stringify({on:!(saved&&saved.on)}));}catch(_){}
+  paintSleep();
+  if(current)controls();
 }
+
+// Count a fresh two-hour session each time the app enters the foreground.
+var sleepDeadlineTimer;
+function cancelAppSleep(){
+  clearTimeout(sleepDeadlineTimer);
+  sleepDeadlineTimer=null;
+}
+function startAppSleep(){
+  if(document.hidden||sleepDeadlineTimer!=null)return;
+  sleepDeadlineTimer=setTimeout(function(){
+    sleepDeadlineTimer=null;
+    if(document.hidden)return;
+    hbExec("luna-send -n 1 -w 3000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' | grep -Eq '\"appId\"[[:space:]]*:[[:space:]]*\"com[.]shinchaneros[.]tv\"' && luna-send -n 1 -w 3000 luna://com.webos.service.tvpower/power/powerOff '{}'",function(){});
+  },2*60*60*1000);
+}
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden)cancelAppSleep();else startAppSleep();
+});
+window.addEventListener('pagehide',cancelAppSleep);
+window.addEventListener('pageshow',startAppSleep);
+startAppSleep();
 $('sleep').onclick=function(){dormirToggle($('sleep'));};
 $('sleepHeader').onclick=function(){dormirToggle($('sleepHeader'));};
 var shuffleQueue=[],shufflePool=[];

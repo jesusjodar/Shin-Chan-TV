@@ -118,3 +118,5 @@ body .card-surface,body .season-surface,body .collection-retry,body .continue-bt
 .details-progress{width:420px;height:9px;margin-top:20px}
 .title-badge{display:inline-block;background-color:var(--p-light,#ffd6e0);color:#000;border-radius:14px;padding:4px 14px;font-family:Arial,sans-serif;font-weight:700;font-size:24px;line-height:1.2;vertical-align:middle;margin-right:16px;position:relative;top:-3px}
 #episodeDescription b,#playingDescription b{font-weight:700}
+
+#nightShade{position:absolute;inset:0;background:rgba(0,0,0,.50);pointer-events:none}

@@ -40,7 +40,7 @@ Aplicación personal para **LG webOS TV** que consulta el catálogo de [ShinChan
 | Carga | Personaje girando sobre negro desde el HTML inicial. |
 | Accesibilidad | Etiquetas para controles, foco visible y respeto de `prefers-reduced-motion`. |
 
-**Modo dormir:** intenta aplicar imagen Expert 2, brillo 25, volumen 5 y apagado en dos horas. Necesita las funciones de ejecución de Homebrew Channel y los ajustes compatibles de la TV. Modifica ajustes reales de imagen, volumen y temporizador; al desactivarlo vuelve a Vivid y brillo 100, y cancela ese temporizador.
+**Modo noche.** La luna oscurece el vídeo al 50 % y baja el volumen del reproductor. El televisor se apaga después de dos horas seguidas con Shin-Chan TV en primer plano. Salir cancela la cuenta y volver inicia otra de dos horas.
 
 ## Capturas
 
@@ -119,14 +119,14 @@ TV_DEVICE=tv npm run install-tv
 Para elegir un paquete concreto:
 
 ```sh
-TV_DEVICE=tv npm run install-tv -- dist/com.shinchaneros.tv_1.1.5_all.ipk
+TV_DEVICE=tv npm run install-tv -- dist/com.shinchaneros.tv_1.1.6_all.ipk
 ```
 
 Comandos equivalentes sin Bash:
 
 ```sh
 ares-package app service -o dist
-ares-install --device tv dist/com.shinchaneros.tv_1.1.5_all.ipk
+ares-install --device tv dist/com.shinchaneros.tv_1.1.6_all.ipk
 ares-launch --device tv com.shinchaneros.tv
 ```
 
