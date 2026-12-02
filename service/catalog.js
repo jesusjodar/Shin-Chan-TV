@@ -6,7 +6,7 @@ function payloads(html) {
   return result.join('');
 }
 function seasons(html) {
-  var text = payloads(html), re = /"href":"\/seasons\/(\d+)"/g, m, ids = [];
+  var text;try{text=payloads(html);}catch(_){text=html;}var re = /(?:"href":"|href=")\/seasons\/(\d+)(?:"|\?)/g, m, ids = [];
   while ((m = re.exec(text))) if (ids.indexOf(+m[1]) < 0) ids.push(+m[1]);
   if (!ids.length) throw new Error('No se encontraron temporadas.');
   return ids.sort(function(a,b){ return a-b; });
@@ -24,11 +24,12 @@ function walk(value, fn, records, seen) {
 }
 function episodes(html, season) {
   var results = [], seen = {}, records = {};
-  payloads(html).split('\n').forEach(function(line){
+  var text;try{text=payloads(html);}catch(_){return htmlEpisodes(html,season);}
+  text.split('\n').forEach(function(line){
     var colon=line.indexOf(':');
     try {records[line.slice(0,colon)] = JSON.parse(line.slice(colon+1));} catch (_) {}
   });
-  payloads(html).split('\n').forEach(function(line){
+  text.split('\n').forEach(function(line){
     var colon = line.indexOf(':'), tree;
     try { tree = JSON.parse(line.slice(colon + 1)); } catch (_) { return; }
     walk(tree, function(v){
@@ -45,10 +46,28 @@ function episodes(html, season) {
       results.push({season:season,id:+match[1],title:titles.join(' · '),headline:titles[0],description:titles.slice(1).join(' · '),thumbnail:thumbnail});
     }, records);
   });
-  if (!results.length) throw new Error('No se encontraron episodios.');
+  if (!results.length) return htmlEpisodes(html,season);
   return results.sort(function(a,b){return a.id-b.id;});
 }
-function video(html) {
+function video(html, season, episodeId) {
+  var page=/https:\/\/shinchaneros\.tv\/seasons\/(\d+)\/(\d+)/.exec(html);
+  if(Number.isInteger(season)&&Number.isInteger(episodeId)) {
+    if(page&&(+page[1]!==season||+page[2]!==episodeId))throw new Error('La página no corresponde al episodio solicitado.');
+    function matches(link){
+      var m=typeof link==='string'&&/^https:\/\/play\.shinchaneros\.tv\/(\d+)x(\d+)\.mp4$/.exec(link);
+      return m&&+m[1]===season&&+m[2]===episodeId;
+    }
+    var data=records(html),selectedUrl=null;
+    Object.keys(data).forEach(function(k){walk(data[k],function(v){
+      if(v.id===episodeId&&matches(v.videoUrl))selectedUrl=v.videoUrl;
+    },data);});
+    if(selectedUrl)return selectedUrl;
+    var selected=/<source\b[^>]*\bsrc="(https:\/\/play\.shinchaneros\.tv\/[^"\s]+\.mp4)"/.exec(html);
+    if(selected&&matches(selected[1]))return selected[1];
+    throw new Error('No se encontró el vídeo del episodio solicitado.');
+  }
+  var source=/<source\b[^>]*\bsrc="(https:\/\/play\.shinchaneros\.tv\/[^"\s]+\.mp4)"/.exec(html);
+  if(source)return source[1];
   var match = /"(?:videoUrl|src)":"(https:\/\/play\.shinchaneros\.tv\/[^"\s]+\.mp4)"/.exec(payloads(html));
   if (!match) throw new Error('Este episodio no tiene un enlace MP4 disponible.');
   return match[1];
@@ -57,6 +76,7 @@ function records(html) {
   var result={};payloads(html).split('\n').forEach(function(line){var colon=line.indexOf(':');try{result[line.slice(0,colon)]=JSON.parse(line.slice(colon+1));}catch(_) {}});return result;
 }
 function movies(html) {
+  var modern=movieCards(html), all=movieListData(html,modern);if(all.length)return all;if(modern.length)return modern;
   var data=records(html),result=[],seen={};
   Object.keys(data).forEach(function(k){walk(data[k],function(v){
     if(!Array.isArray(v)||!v[3]||typeof v[3].href!=='string')return;
@@ -81,30 +101,73 @@ function favorites(text) {
     result.rank=i+1;result.likes=e.favoriteCount;return result;
   });
 }
-function homeScript(html) {
-  var text=payloads(html),component=/"Component":"\$([a-f0-9]+)"/.exec(text);
-  var record=component&&new RegExp('(?:^|\\n)'+component[1]+':I(.*)').exec(text);
-  if(!record)throw new Error('No se encuentran las colecciones de la portada.');
-  var paths=JSON.parse(record[1])[1],path=paths[paths.length-1];
-  if(!/^\/_next\/static\/chunks\/[a-zA-Z0-9._~-]+\.js$/.test(path))throw new Error('Ruta de catálogo inválida.');return path;
-}
-function collectionChunks(script) {
-  var result={};['especiales','viajes','historias de miedo'].forEach(function(name,i){
-    var module=new RegExp('\\.A\\((\\d+)\\)[\\s\\S]{0,160}message:"Cargando '+name+'\\.\\.\\."').exec(script);
-    var chunk=module&&new RegExp(module[1]+',[a-z]=>\\{[a-z]\\.v\\([\\s\\S]{0,70}"(static/chunks/[a-zA-Z0-9._~-]+\\.js)"').exec(script);
-    if(!chunk)throw new Error('La web ha cambiado la colección '+name+'.');result[['specials','travel','fear'][i]]='/_next/'+chunk[1];
-  });return result;
-}
-function themed(script) {
-  var result=[],seen={},re=/\{id:\d+,[^{}]*?thumbnail:"\/thumbnails\/\d+x\d+\.webp"\}/g,match;
-  while((match=re.exec(script))){
-    var object=match[0],id=+(/id:(\d+)/.exec(object)[1]),thumb=JSON.parse(/thumbnail:("(?:[^"\\]|\\.)*")/.exec(object)[1]);
-    var season=+(thumb.match(/\/(\d+)x/)[1]),titles=JSON.parse(/titles:(\[(?:"(?:[^"\\]|\\.)*"(?:,)?)*\])/.exec(object)[1]);
-    if(seen[season+'/'+id])continue;seen[season+'/'+id]=true;result.push(item(season,id,titles,thumb));
-  }
-  if(!result.length)throw new Error('Esta colección no contiene episodios.');return result;
-}
 function description(html) {
   var match=/"name":"description","content":("(?:[^"\\]|\\.)*")/.exec(payloads(html));return match?JSON.parse(match[1]):'';
 }
-module.exports = {seasons:seasons,episodes:episodes,video:video,movies:movies,favorites:favorites,homeScript:homeScript,collectionChunks:collectionChunks,themed:themed,description:description};
+function decodeEntities(text) { return text.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>'); }
+// Enumerate categories from the site's navigation cards; never keep category names in the service.
+function collections(html) {
+  var result=[], sections=html.match(/<section\b[^>]*class="[^"]*\bsection\b[^>]*>[\s\S]*?<\/section>/g)||[];
+  sections.forEach(function(block){
+    var heading=/<h2\b[^>]*class="[^"]*\bsection__title\b[^>]*>([\s\S]*?)<\/h2>/.exec(block);
+    var title=heading&&decodeEntities(heading[1].replace(/<span\b[^>]*class="[^"]*\bstamp\b[^>]*>[\s\S]*?<\/span>/g,'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim());
+    if(!title)return;
+    if(/href="\/movies"/.test(block))result.push({id:'movies',title:title});
+    else if(/href="\/favoritos"/.test(block))result.push({id:'favorites',title:title});
+    var re=/<a\b([^>]*\bhref="\/([a-z0-9-]+)"[^>]*)>([\s\S]*?)<\/a>/g,m;
+    while((m=re.exec(block))){
+      if (!/class="[^"]*\bspecial\b/.test(m[1])) continue;
+      var cardTitle=/<span\b[^>]*class="[^"]*\bspecial__title\b[^>]*>([^<]+)<\/span>/.exec(m[3]);
+      if(cardTitle)result.push({id:m[2],title:decodeEntities(cardTitle[1].trim())});
+    }
+  });
+  if(!result.length) throw new Error('No se encontraron colecciones en la portada.');
+  return result;
+}
+function collectionItems(html) {
+  var result=[], seen={}, re=/<a\b([^>]*\bhref="\/seasons\/(\d+)\/(\d+)"[^>]*)>([\s\S]*?)<\/a>/g,m;
+  while((m=re.exec(html))) {
+    var season=+m[2], id=+m[3], key=season+'/'+id;
+    if(seen[key]) continue;
+    var label=/\baria-label="([^"]+)"/.exec(m[1]), title=label&&decodeEntities(label[1]).replace(/^Ver\s+/,'');
+    title=title&&title.indexOf(':')>=0?title.slice(title.indexOf(':')+1).trim():title;
+    var image=/srcSet="([^"]+)"/.exec(m[4]), thumb='';
+    if(image) { var encoded=/url=([^&]+)/.exec(image[1]); if(encoded) { try { thumb=decodeURIComponent(encoded[1]); } catch(_) {} } }
+    if(!title||!/^\/thumbnails\/\d+x\d+\.webp$/.test(thumb)) continue;
+    seen[key]=true;result.push({season:season,id:id,title:title,headline:title,description:'',thumbnail:thumb});
+  }
+  if(!result.length) throw new Error('Esta colección no contiene episodios.');
+  return result;
+}
+function thumbFrom(attrs) {var m=/srcSet="([^"]+)"/.exec(attrs),encoded=m&&/url=([^&]+)/.exec(m[1]);if(!encoded)return '';try{return decodeURIComponent(encoded[1]);}catch(_){return ''}}
+function htmlEpisodes(html,season) {
+  var result=[],seen={},re=new RegExp('<a\\b([^>]*\\bhref="/seasons/'+season+'/(\\d+)"[^>]*)>([\\s\\S]*?)</a>','g'),m;
+  while((m=re.exec(html))){var id=+m[2],label=/aria-label="([^"]+)"/.exec(m[1]),alt=/alt="([^"]+)"/.exec(m[3]);var raw=label?label[1]:alt&&alt[1],title=raw&&decodeEntities(raw).replace(/^(?:Reproducir|Ver)\s+/,'');
+    title=title&&title.indexOf(':')>=0?title.slice(title.indexOf(':')+1).trim():title;
+    var thumb=thumbFrom(m[3]);if(seen[id]||!title||!/^\/thumbnails\/\d+x\d+\.webp$/.test(thumb))continue;
+    seen[id]=true;result.push({season:season,id:id,title:title,headline:title,description:'',thumbnail:thumb});}
+  if(!result.length)throw new Error('No se encontraron episodios.');return result.sort(function(a,b){return a.id-b.id;});
+}
+function movieCards(html) {
+  var result=[],seen={},re=/<a\b([^>]*\bhref="\/movies\/([a-z0-9-]+)"[^>]*)>([\s\S]*?)<\/a>/g,m;
+  while((m=re.exec(html))){var slug=m[2],label=/aria-label="([^"]+)"/.exec(m[1]),name=/<span\b[^>]*class="[^"]*\bfilm__title\b[^>]*>([^<]+)<\/span>/.exec(m[3]);
+    var title=name?decodeEntities(name[1].trim()):label&&decodeEntities(label[1]).replace(/^Ver\s+/,'').replace(/^Shin Chan:\s*/,'').replace(/\s*\(\d{4}\)$/,'');
+    var poster=thumbFrom(m[3]).replace('/thumbnails/','/posters/');
+    if(seen[slug]||!title||!/^\/posters\/[a-z0-9-]+\.webp$/.test(poster))continue;
+    seen[slug]=true;result.push({kind:'movie',slug:slug,title:title,headline:title,description:'',thumbnail:poster});}
+  return result;
+}
+function movieListData(html,cards) {
+  var text;try{text=payloads(html);}catch(_){return [];}var marker='"itemListElement":[',at=text.indexOf(marker);if(at<0)return [];
+  var start=at+marker.length-1,depth=0,inString=false,escaped=false,end=-1;
+  for(var i=start;i<text.length;i++){var ch=text[i];if(inString){if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')inString=false;continue;}if(ch==='"'){inString=true;continue;}if(ch==='[')depth++;else if(ch===']'&&--depth===0){end=i+1;break;}}
+  if(end<0)return [];
+  var rows;try{rows=JSON.parse(text.slice(start,end));}catch(_){return [];}if(!Array.isArray(rows))return [];
+  var bySlug={};cards.forEach(function(c){bySlug[c.slug]=c;});var result=[];
+  rows.slice().reverse().forEach(function(row){var slug=(row.url||'').match(/^https:\/\/shinchaneros\.tv\/movies\/([a-z0-9-]+)$/);if(!slug)return;slug=slug[1];var card=bySlug[slug],title=card&&card.title;
+    if(!title&&typeof row.name==='string')title=decodeEntities(row.name.replace(/^Shin Chan(?::|\s)+/i,''));
+    var poster=card&&card.thumbnail||'/posters/'+slug+'.webp';if(!title)return;
+    result.push({kind:'movie',slug:slug,title:title,headline:title,description:'',thumbnail:poster});});
+  return result;
+}
+module.exports = {seasons:seasons,episodes:episodes,video:video,movies:movies,favorites:favorites,description:description,collections:collections,collectionItems:collectionItems};

@@ -4,8 +4,9 @@ var metadata=require('./metadata'), durations={};
 var utf8=require('./utf8');
 var catalog = require('./catalog'), cache = {}, links = {}, token = crypto.randomBytes(24).toString('hex');
 var PORT = 18766, touched = Date.now();
+var loadPage = getPage;
 function getPage(path, done) {
-  if (cache[path] && Date.now()-cache[path].at < (path.indexOf('/api/favorites')===0?300000:3600000)) return done(null, cache[path].html);
+  if (cache[path] && Date.now()-cache[path].at < (path==='/'||path.indexOf('/api/favorites')===0?300000:3600000)) return done(null, cache[path].html);
   var completed=false;
   function finish(err,value){if(completed)return;completed=true;done(err,value);}
   var req = https.get({hostname:'shinchaneros.tv',path:path,headers:{'User-Agent':'Mozilla/5.0','Referer':'https://shinchaneros.tv/'}},function(res){
@@ -31,17 +32,15 @@ var server = http.createServer(function(req,res){
   var parsed = url.parse(req.url,true), path = parsed.pathname, match;
   if (parsed.query.token !== token) return json(res,403,{error:'Acceso local no autorizado.'});
   touched = Date.now();
-  if ((match=/^\/collection\/(movies|favorites|specials|travel|fear)$/.exec(path))) {
+  if(path==='/collections') return loadPage('/',function(err,html){try{if(err)throw err;json(res,200,catalog.collections(html));}catch(e){json(res,502,{error:e.message});}});
+  if ((match=/^\/collection\/([a-z0-9-]+)$/.exec(path))) {
     var collection=match[1];
-    function parsedPage(page,parse){getPage(page,function(err,html){try{if(err)throw err;json(res,200,parse(html));}catch(e){json(res,502,{error:e.message});}});}
-    if(collection==='movies')return parsedPage('/movies',catalog.movies);
-    if(collection==='favorites')return parsedPage('/api/favorites/ranking?limit=9',catalog.favorites);
-    return getPage('/',function(err,html){
-      try{if(err)throw err;var script=catalog.homeScript(html);}catch(e){return json(res,502,{error:e.message});}
-      getPage(script,function(err,js){
-        try{if(err)throw err;var chunk=catalog.collectionChunks(js)[collection];}catch(e){return json(res,502,{error:e.message});}
-        parsedPage(chunk,catalog.themed);
-      });
+    if(collection==='movies')return loadPage('/movies',function(pageError,html){try{if(pageError)throw pageError;json(res,200,catalog.movies(html));}catch(e){json(res,502,{error:e.message});}});
+    if(collection==='favorites')return loadPage('/api/favorites/ranking?limit=9',function(pageError,data){try{if(pageError)throw pageError;json(res,200,catalog.favorites(data));}catch(e){json(res,502,{error:e.message});}});
+    return loadPage('/',function(err,home){
+      try {if(err)throw err;if(!catalog.collections(home).some(function(c){return c.id===collection;}))return json(res,404,{error:'Colección no disponible.'});}
+      catch(e){return json(res,502,{error:e.message});}
+      loadPage('/'+collection,function(pageError,html){try{if(pageError)throw pageError;json(res,200,catalog.collectionItems(html));}catch(e){json(res,502,{error:e.message});}});
     });
   }
   if (path==='/seasons') return getPage('/seasons',function(err,html){try{if(err) throw err; json(res,200,catalog.seasons(html));}catch(e){json(res,502,{error:e.message});}});
@@ -50,14 +49,14 @@ var server = http.createServer(function(req,res){
     var durationKey=match[1];
     if(durations[durationKey])return json(res,200,durations[durationKey]);
     return getPage(mediaPage(durationKey),function(err,html){
-      try {if(err)throw err; var media=catalog.video(html);}
+      try {if(err)throw err;var episodeKey=/^(\d+)\/(\d+)$/.exec(durationKey);var media=catalog.video(html,episodeKey?+episodeKey[1]:undefined,episodeKey?+episodeKey[2]:undefined);}
       catch(e){return json(res,502,{error:e.message});}
       metadata(media,function(error,seconds){if(error)return json(res,502,{error:error.message});durations[durationKey]={seconds:seconds,description:durationKey.indexOf('movie/')===0?catalog.description(html):undefined};json(res,200,durations[durationKey]);});
     });
   }
   if ((match=/^\/resolve\/((?:\d+\/\d+)|(?:movie\/[a-z0-9-]+))$/.exec(path))) {
     var key=match[1];
-    return getPage(mediaPage(key),function(err,html){try{if(err) throw err; links[key]=catalog.video(html); json(res,200,{url:'/video/'+key});}catch(e){json(res,502,{error:e.message});}});
+    return getPage(mediaPage(key),function(err,html){try{if(err) throw err;var episodeKey=/^(\d+)\/(\d+)$/.exec(key);links[key]=catalog.video(html,episodeKey?+episodeKey[1]:undefined,episodeKey?+episodeKey[2]:undefined); json(res,200,{url:'/video/'+key});}catch(e){json(res,502,{error:e.message});}});
   }
   if ((match=/^\/video\/((?:\d+\/\d+)|(?:movie\/[a-z0-9-]+))$/.exec(path))) {
     var link=links[match[1]];
@@ -82,9 +81,11 @@ function start(done){
   server.once('error',done);
   server.listen(PORT,'127.0.0.1',function(){server.removeListener('error',done);done(null);});
 }
-if(process.env.SHINCHAN_PREVIEW==='1') {
+function setPageLoaderForTests(fn){loadPage=fn;}
+module.exports={server:server,start:start,token:token,setPageLoaderForTests:setPageLoaderForTests};
+if(process.env.SHINCHAN_TEST!=='1' && process.env.SHINCHAN_PREVIEW==='1') {
   start(function(err){if(err) throw err; console.log(JSON.stringify({base:'http://127.0.0.1:'+PORT,token:token}));});
-} else {
+} else if(process.env.SHINCHAN_TEST!=='1') {
   var Service = require('webos-service'), service = new Service('com.shinchaneros.tv.service');
   // The app renews this lease; it expires when the app closes.
   service.activityManager.create('videoLease',function(activity){

@@ -6,3 +6,6 @@ assert(catalog.seasons(fs.readFileSync(fixture+'/seasons.html','utf8')).length==
 assert(catalog.video(fs.readFileSync(fixture+'/episode.html','utf8'))==='https://play.shinchaneros.tv/01x001.mp4');
 assert.throws(()=>catalog.video('<html>Error</html>'));
 console.log('OK: 33 episodios reales, 27 temporadas, enlace MP4 y rechazo de datos inválidos.');
+const structuredVideo=items=>'<link rel="canonical" href="https://shinchaneros.tv/seasons/7/302"><script>self.__next_f.push('+JSON.stringify([1,'1:'+JSON.stringify({episodes:items})+'\n'])+')</script>';
+assert.equal(catalog.video(structuredVideo([{id:3020,videoUrl:'https://play.shinchaneros.tv/7x3020.mp4'},{id:302,videoUrl:'https://play.shinchaneros.tv/7x302.mp4'}]),7,302),'https://play.shinchaneros.tv/7x302.mp4');
+assert.throws(()=>catalog.video(structuredVideo([{id:3020,videoUrl:'https://play.shinchaneros.tv/7x3020.mp4'},{id:302,videoUrl:'https://play.shinchaneros.tv/8x302.mp4'}]),7,302));

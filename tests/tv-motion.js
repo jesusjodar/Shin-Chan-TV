@@ -22,7 +22,7 @@ try{
  }
  await horizontal(document.getElementById('episodes'),document.querySelector('#episodes [data-index="3"]'));
  var shelves=document.getElementById('shelves'),start=new DOMMatrix(getComputedStyle(shelves).transform).m42;
- document.querySelector('#shelf-movies .episode').focus({preventScroll:true});
+ document.querySelector('.poster-carousel .episode').focus({preventScroll:true});
  if(!reduced){check(Math.abs(new DOMMatrix(getComputedStyle(shelves).transform).m42-start)<2,'Scroll vertical no salta');await wait(160);var middle=new DOMMatrix(getComputedStyle(shelves).transform).m42;await wait(300);check(middle!==start&&Math.abs(middle-new DOMMatrix(getComputedStyle(shelves).transform).m42)>1,'Scroll vertical tiene un punto intermedio');}
  card.focus({preventScroll:true});await wait(1200);
  await horizontal(document.getElementById('seasons'),document.querySelectorAll('#seasons button')[6]);

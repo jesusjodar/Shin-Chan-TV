@@ -29,7 +29,7 @@ Aplicación personal para **LG webOS TV** que consulta el catálogo de [ShinChan
 
 | Función | Comportamiento |
 | --- | --- |
-| Catálogo | Episodios por temporada, películas, favoritos, especiales, viajes en familia e historias de miedo. |
+| Catálogo | Episodios por temporada y colecciones que la app descubre desde el catálogo remoto. |
 | Inicio | Foco en el primer episodio de la primera temporada, sin iniciar la reproducción. |
 | Seguir viendo | Recupera el último título y su posición guardada. |
 | Reproductor | Pausa, saltos de 30 segundos, búsqueda temporal, siguiente episodio y reproducción aleatoria. |
@@ -119,14 +119,14 @@ TV_DEVICE=tv npm run install-tv
 Para elegir un paquete concreto:
 
 ```sh
-TV_DEVICE=tv npm run install-tv -- dist/com.shinchaneros.tv_1.1.3_all.ipk
+TV_DEVICE=tv npm run install-tv -- dist/com.shinchaneros.tv_1.1.5_all.ipk
 ```
 
 Comandos equivalentes sin Bash:
 
 ```sh
 ares-package app service -o dist
-ares-install --device tv dist/com.shinchaneros.tv_1.1.3_all.ipk
+ares-install --device tv dist/com.shinchaneros.tv_1.1.5_all.ipk
 ares-launch --device tv com.shinchaneros.tv
 ```
 
@@ -204,12 +204,13 @@ El servidor escucha en la interfaz de loopback y requiere un token aleatorio por
 | --- | --- |
 | `/seasons` | Temporadas disponibles. |
 | `/episodes/:temporada` | Episodios de una temporada. |
-| `/collection/:id` | `movies`, `favorites`, `specials`, `travel` o `fear`. |
+| `/collections` | Colecciones disponibles como `{id,title}`; la app genera una fila por cada resultado. |
+| `/collection/:id` | Elementos de una colección descubierta. Los IDs y títulos no están fijados en la app. |
 | `/resolve/:clave` | Resuelve una clave de episodio o película a una ruta local de vídeo. |
 | `/video/:clave` | Transmisión del MP4. |
 | `/duration/:clave` | Duración y metadatos disponibles. |
 
-La clave de un episodio es `temporada/id`; la de una película es `movie/slug`. La app solicita el arranque mediante `luna://com.shinchaneros.tv.service/start` y renueva la actividad con `ping`.
+La clave de un episodio es `temporada/id`; la de una película es `movie/slug`. La resolución del vídeo y de su duración valida esa identidad: nunca selecciona el primer MP4 de una página que contiene toda la temporada. La versión 1.1.5 invalida las duraciones anteriores para recalcularlas, conservando el progreso. La app solicita el arranque mediante `luna://com.shinchaneros.tv.service/start` y renueva la actividad con `ping`.
 
 ## Estructura del proyecto
 
@@ -219,7 +220,7 @@ Shin-Chan-TV/
 │   └── assets/          Imágenes, fuentes y metadatos complementarios
 ├── service/            Catálogo, proxy, UTF-8 y metadatos MP4
 ├── tests/              Pruebas automáticas y sondas para la TV
-│   └── fixtures/        Muestras del proveedor para pruebas sin Internet
+│   └── fixtures/        Muestras del proveedor; incluye `home-current.html` y `collection-current.html` para descubrimiento dinámico
 ├── scripts/            Empaquetado e instalación mediante ares
 ├── docs/               Banners, prompts y aviso del proyecto
 ├── .github/workflows/  Comprobaciones automáticas
@@ -257,7 +258,7 @@ Para contribuir:
 | No conecta el instalador | El nombre en `TV_DEVICE`, la configuración de `ares-setup-device` y las credenciales de tu entorno. |
 | «No hay .ipk» | Ejecuta `npm run package` o pasa la ruta del paquete que quieres instalar. |
 | Duración «—» | El proveedor todavía no ha respondido o el MP4 no permite leer esa cabecera por rango. |
-| Una colección falla | Usa su tarjeta de reintento; las otras filas pueden seguir disponibles. |
+| No se descubren colecciones | Usa la fila «Colecciones» para reintentar; episodios y reproducción siguen disponibles. Si falla una colección concreta, usa su tarjeta de reintento. |
 | Modo dormir no funciona | Ejecución privilegiada de Homebrew Channel y nombres de ajustes compatibles con tu modelo. |
 | Se pierde el progreso | Borrar datos o desinstalar puede eliminar el almacenamiento. Mantén el ID al actualizar y guarda una copia antes de migrarlo. |
 | El parser deja de funcionar | El proveedor puede cambiar su HTML o sus archivos de datos: actualiza el parser y las fixtures. |

@@ -2,11 +2,12 @@
 'use strict';
 var $=function(id){return document.getElementById(id);}, video=$('video');
 var base='',token='',bridge,seasons=[],episodes=[],current=null,season=1,focusedId=null,lastFocus=null,hideTimer,requests=0;
-var shelves=[],activeRow=0,collectionStarted=false,descriptionCache={},wheelAt=0,rowDots=null;
+var shelves=[],activeRow=0,collectionStarted=false,descriptionCache={},wheelAt=0,rowDots=null,collectionsLoading=false,collectionsRetry=null;
 var retry=function(){boot();},durationTimer,durationBusy=0,durationPending={},durationFailed={};
 var state={last:null,positions:{},durations:{}};
 try{var saved=JSON.parse(localStorage.getItem('shinchan-tv-v1'));if(saved&&saved.positions&&typeof saved.positions==='object')state=saved;}catch(_){}
-if(!state.durations||typeof state.durations!=='object')state.durations={};
+// Discard durations cached before video resolution matched the selected media.
+if(state.durationCacheVersion!==2||!state.durations||typeof state.durations!=='object'){state.durations={};state.durationCacheVersion=2;}
 function persist(){try{localStorage.setItem('shinchan-tv-v1',JSON.stringify(state));}catch(_){$('storageWarning').hidden=false;$('storageWarning').textContent='No se puede guardar el progreso: el almacenamiento está lleno.';}refreshContinue();}
 function key(e){return e.kind==='movie'?'movie/'+e.slug:e.season+'/'+e.id;}
 function minutes(seconds){var value=Math.max(1,Math.round(seconds/60));return value+(value===1?' minuto':' minutos');}
@@ -115,7 +116,7 @@ function cardDuration(e){
 }
 function scheduleDurations(){clearTimeout(durationTimer);durationTimer=setTimeout(loadDurations,120);}
 function loadDurations(){
-  if(current||$('menu').hidden||!shelves[activeRow]||shelves[activeRow].id==='favorites')return;
+  if(current||$('menu').hidden||!shelves[activeRow]||shelves[activeRow].items.some(function(e){return e.rank!=null;}))return;
   var shelf=shelves[activeRow],row=shelf.carousel,cards=row.querySelectorAll('.episode'),rect=row.getBoundingClientRect();
   var candidates=shelf.items.filter(function(e,i){
     var k=key(e);
@@ -144,7 +145,7 @@ function drawShelf(shelf){
   shelf.items.forEach(function(e,i){
     var b=button('',function(){shuffleQueue=[];shufflePool=[];play(e);});b.className='episode'+(e.kind==='movie'?' poster':'');b.dataset.key=key(e);b.dataset.index=i;b.dataset.row=shelves.indexOf(shelf);b.dataset.episode=e.id||'';
     b.setAttribute('aria-label',label(e));
-    if(shelf.id==='favorites'){
+    if(e.rank!=null){
       var wrapper=document.createElement('div');wrapper.className='ranked-card'+(e.rank>9?' double-rank':'');
       var rank=document.createElement('span');rank.className='rank';rank.textContent=e.rank;rank.setAttribute('aria-hidden','true');if(RANK_PEEK[e.rank]!=null)wrapper.style.paddingLeft=RANK_PEEK[e.rank]+'px';wrapper.appendChild(rank);wrapper.appendChild(b);row.appendChild(wrapper);b.dataset.likes='true';
       b.setAttribute('aria-label',e.rank+'. '+label(e)+'. '+e.likes+' likes');
@@ -152,7 +153,7 @@ function drawShelf(shelf){
     var surface=document.createElement('div');surface.className='card-surface shape-surface';b.appendChild(surface);
     var img=document.createElement('img');img.alt='';img.loading='lazy';img.onerror=function(){if(this.dataset.tmdb){delete this.dataset.tmdb;this.src='https://shinchaneros.tv'+e.thumbnail;}else this.style.visibility='hidden';};
     if(e.kind==='movie'&&TMDB.movies[e.slug]&&TMDB.movies[e.slug].poster){img.dataset.tmdb='1';img.src='https://image.tmdb.org/t/p/w342'+TMDB.movies[e.slug].poster;}else img.src='https://shinchaneros.tv'+e.thumbnail;surface.appendChild(img);
-    var badge=document.createElement('span');badge.className='badge duration';badge.textContent=shelf.id==='favorites'?'♥ '+e.likes:'—';surface.appendChild(badge);
+    var badge=document.createElement('span');badge.className='badge duration';badge.textContent=e.rank!=null?'♥ '+(e.likes||0):'—';surface.appendChild(badge);
     if(e.kind!=='movie'){var bar=document.createElement('div');bar.className='watch-progress';bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Progreso guardado');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.appendChild(document.createElement('i'));surface.appendChild(bar);}
     b.onfocus=function(){
       shelf.index=i;alignRow(shelves.indexOf(shelf));describe(e);
@@ -161,26 +162,56 @@ function drawShelf(shelf){
     };
     shapeButton(b,e.kind==='movie'?32:48);cardDuration(e);
   });
-  row.onscroll=scheduleDurations;
+  row.classList.toggle('poster-carousel',shelf.items.some(function(e){return e.kind==='movie';}));row.onscroll=scheduleDurations;
 }
 function draw(){shelves[0].items=episodes;drawShelf(shelves[0]);}
 function loadCollection(shelf){
-  api('/collection/'+shelf.id,function(err,data){
+  api('/collection/'+encodeURIComponent(shelf.id),function(err,data){
+    if(shelves.indexOf(shelf)<0)return;
     if(err){
       shelf.carousel.textContent='';var b=button('No se pudo cargar. Reintentar',function(){loadCollection(shelf);});b.className='collection-retry';b.dataset.row=shelves.indexOf(shelf);b.onfocus=function(){alignRow(+b.dataset.row);$('episodeTitle').textContent=shelf.title;$('episodeDescription').textContent=err.message;$('movieProgress').hidden=true;};shelf.carousel.appendChild(b);return;
     }
     var hadFocus=shelf.carousel.contains(document.activeElement);shelf.items=data;drawShelf(shelf);if(hadFocus)focusCard(shelves.indexOf(shelf),shelf.index);
   });
 }
+function refreshRowDots(){
+  rowDots=[];var nav=$('rowDots');nav.textContent='';shelves.forEach(function(){var d=document.createElement('span');d.className='row-dot';nav.appendChild(d);rowDots.push(d);});
+  rowDots.forEach(function(d,i){d.classList.toggle('on',i===activeRow);});
+}
+function showCollectionsRetry(err){
+  var existing=document.getElementById('collection-discovery');
+  if(!existing){var section=document.createElement('section');section.className='shelf';section.id='collection-discovery';var heading=document.createElement('h2');heading.className='shelf-title';heading.textContent='Colecciones';section.appendChild(heading);var row=document.createElement('div');row.className='carousel';row.setAttribute('aria-label','Descubrimiento de colecciones');section.appendChild(row);$('shelves').appendChild(section);existing=section;}
+  var rowEl=existing.querySelector('.carousel'),hadFocus=rowEl.contains(document.activeElement);rowEl.textContent='';var b=button('No se pudieron descubrir las colecciones. Reintentar',function(){discoverCollections();});b.className='collection-retry';b.dataset.row=shelves.length;b.onfocus=function(){ $('episodeTitle').textContent='Colecciones';$('episodeDescription').textContent=err.message;};rowEl.appendChild(b);
+  var retryShelf={id:'collection-discovery',title:'Colecciones',items:[],index:0,element:existing,carousel:rowEl};
+  shelves=shelves.filter(function(s){return s.id!=='collection-discovery';});shelves.push(retryShelf);b.dataset.row=shelves.length-1;
+  b.onfocus=function(){retryShelf.index=0;alignRow(shelves.indexOf(retryShelf));$('episodeTitle').textContent=retryShelf.title;$('episodeDescription').textContent=err.message;$('movieProgress').hidden=true;};
+  collectionsRetry={element:existing,carousel:rowEl};refreshRowDots();if(hadFocus)b.focus({preventScroll:true});
+}
+function clearDynamicShelves(){
+  var details=document.querySelector('.details');if(details)$('shelf-episodes').appendChild(details);
+  shelves.slice(1).forEach(function(s){if(s.carousel)releaseShapes(s.carousel);if(s.element&&s.element.parentNode)s.element.remove();});
+  shelves=shelves.slice(0,1);
+}
+function discoverCollections(){
+  if(collectionsLoading)return;collectionsLoading=true;
+  api('/collections',function(err,data){collectionsLoading=false;
+    if(err||!Array.isArray(data))return showCollectionsRetry(err||new Error('Respuesta de colecciones inválida.'));
+    var retryHadFocus=collectionsRetry&&collectionsRetry.carousel.contains(document.activeElement);
+    clearDynamicShelves();collectionsRetry=null;
+    data.forEach(function(item,index){
+      if(!item||typeof item.id!=='string'||!item.id||typeof item.title!=='string'||!item.title)return;
+      var element=document.createElement('section');element.className='shelf';element.id='shelf-collection-'+index;
+      var heading=document.createElement('h2');heading.className='shelf-title';heading.textContent=item.title;element.appendChild(heading);
+      var carousel=document.createElement('div');carousel.className='carousel';carousel.setAttribute('aria-label',item.title);element.appendChild(carousel);$('shelves').appendChild(element);
+      var shelf={id:item.id,title:item.title,items:[],index:0,element:element,carousel:carousel};shelves.push(shelf);loadCollection(shelf);
+    });
+    refreshRowDots();alignRow(Math.min(activeRow,shelves.length-1));Array.prototype.forEach.call(document.querySelectorAll('.shelf-title'),paintTitleWords);
+    if(retryHadFocus)focusEpisode(focusedId||episodes[0]&&episodes[0].id);
+  });
+}
 function initShelves(){
   shelves=[{id:'episodes',title:'Todos los episodios',items:[],index:0,element:$('shelf-episodes'),carousel:$('episodes')}];
-  [['movies','Películas'],['favorites','Favoritos'],['specials','Especiales'],['travel','Viajes en familia'],['fear','Historias de miedo']].forEach(function(pair){
-    var element=document.createElement('section');element.className='shelf';element.id='shelf-'+pair[0];
-    var heading=document.createElement('h2');heading.className='shelf-title';heading.textContent=pair[1];element.appendChild(heading);
-    var carousel=document.createElement('div');carousel.className='carousel'+(pair[0]==='movies'?' poster-carousel':'');carousel.setAttribute('aria-label',pair[1]);element.appendChild(carousel);$('shelves').appendChild(element);
-    shelves.push({id:pair[0],title:pair[1],items:[],index:0,element:element,carousel:carousel});
-  });
-  rowDots=[];var nav=$('rowDots');shelves.forEach(function(){var d=document.createElement('span');d.className='row-dot';nav.appendChild(d);rowDots.push(d);});
+  refreshRowDots();
   $('continueBtn').onclick=function(){if(state.last){shuffleQueue=[];shufflePool=[];play(state.last);}};
   refreshContinue();
   paintSleep();
@@ -390,9 +421,9 @@ function boot(){
   loading(true);
   function ready(data){
     if(!data.returnValue)return error(data.errorText||'El servicio no pudo arrancar.',boot);base=data.base;token=data.token;
+    if(!collectionStarted){collectionStarted=true;discoverCollections();}
     api('/seasons',function(err,data){
       if(err)return error(err.message,boot);seasons=data;
-      if(!collectionStarted){collectionStarted=true;shelves.slice(1).forEach(loadCollection);}
       season=seasons[0];
       loadSeason(season);
     });
